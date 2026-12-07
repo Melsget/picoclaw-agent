@@ -16,15 +16,15 @@ type CooldownTracker struct {
 	mu            sync.RWMutex
 	entries       map[string]*cooldownEntry
 	failureWindow time.Duration
-	nowFunc       func() time.Time // for testing
+	nowFunc       func() time.Time
 }
 
 type cooldownEntry struct {
 	ErrorCount     int
 	FailureCounts  map[FailoverReason]int
-	CooldownEnd    time.Time      // standard cooldown expiry
-	DisabledUntil  time.Time      // billing-specific disable expiry
-	DisabledReason FailoverReason // reason for disable (billing)
+	CooldownEnd    time.Time
+	DisabledUntil  time.Time
+	DisabledReason FailoverReason
 	LastFailure    time.Time
 }
 
@@ -37,8 +37,7 @@ func NewCooldownTracker() *CooldownTracker {
 	}
 }
 
-// MarkFailure records a failure for a provider and sets appropriate cooldown.
-// Resets error counts if last failure was more than failureWindow ago.
+// MarkFailure records a failure and sets the appropriate cooldown.
 func (ct *CooldownTracker) MarkFailure(provider string, reason FailoverReason) {
 	ct.mu.Lock()
 	defer ct.mu.Unlock()
@@ -46,7 +45,7 @@ func (ct *CooldownTracker) MarkFailure(provider string, reason FailoverReason) {
 	now := ct.nowFunc()
 	entry := ct.getOrCreate(provider)
 
-	// 24h failure window reset: if no failure in failureWindow, reset counters.
+	// Reset counters after the failure window expires.
 	if !entry.LastFailure.IsZero() && now.Sub(entry.LastFailure) > ct.failureWindow {
 		entry.ErrorCount = 0
 		entry.FailureCounts = make(map[FailoverReason]int)
@@ -60,9 +59,19 @@ func (ct *CooldownTracker) MarkFailure(provider string, reason FailoverReason) {
 		billingCount := entry.FailureCounts[FailoverBilling]
 		entry.DisabledUntil = now.Add(calculateBillingCooldown(billingCount))
 		entry.DisabledReason = FailoverBilling
-	} else {
-		entry.CooldownEnd = now.Add(calculateStandardCooldown(entry.ErrorCount))
+		return
 	}
+
+	// Temporary failures must not block the pipeline's own retry loop.
+	if reason == FailoverTimeout || reason == FailoverNetwork {
+		transientCount := entry.FailureCounts[reason]
+		entry.CooldownEnd = now.Add(calculateTransientCooldown(transientCount))
+		return
+	}
+
+	// Preserve the original cooldown policy for other failures,
+	// including HTTP 429 rate limits.
+	entry.CooldownEnd = now.Add(calculateStandardCooldown(entry.ErrorCount))
 }
 
 // MarkSuccess resets all counters and cooldowns for a provider.
@@ -94,12 +103,10 @@ func (ct *CooldownTracker) IsAvailable(provider string) bool {
 
 	now := ct.nowFunc()
 
-	// Billing disable takes precedence (longer cooldown).
 	if !entry.DisabledUntil.IsZero() && now.Before(entry.DisabledUntil) {
 		return false
 	}
 
-	// Standard cooldown.
 	if !entry.CooldownEnd.IsZero() && now.Before(entry.CooldownEnd) {
 		return false
 	}
@@ -108,7 +115,6 @@ func (ct *CooldownTracker) IsAvailable(provider string) bool {
 }
 
 // CooldownRemaining returns how long until the provider becomes available.
-// Returns 0 if already available.
 func (ct *CooldownTracker) CooldownRemaining(provider string) time.Duration {
 	ct.mu.RLock()
 	defer ct.mu.RUnlock()
@@ -138,7 +144,7 @@ func (ct *CooldownTracker) CooldownRemaining(provider string) time.Duration {
 	return remaining
 }
 
-// ErrorCount returns the current error count for a provider.
+// ErrorCount returns the current total error count.
 func (ct *CooldownTracker) ErrorCount(provider string) int {
 	ct.mu.RLock()
 	defer ct.mu.RUnlock()
@@ -147,6 +153,7 @@ func (ct *CooldownTracker) ErrorCount(provider string) int {
 	if entry == nil {
 		return 0
 	}
+
 	return entry.ErrorCount
 }
 
@@ -159,49 +166,70 @@ func (ct *CooldownTracker) FailureCount(provider string, reason FailoverReason) 
 	if entry == nil {
 		return 0
 	}
+
 	return entry.FailureCounts[reason]
 }
 
 func (ct *CooldownTracker) getOrCreate(provider string) *cooldownEntry {
 	entry := ct.entries[provider]
+
 	if entry == nil {
 		entry = &cooldownEntry{
 			FailureCounts: make(map[FailoverReason]int),
 		}
 		ct.entries[provider] = entry
 	}
+
 	return entry
 }
 
-// calculateStandardCooldown computes standard exponential backoff.
-// Formula from OpenClaw: min(1h, 1min * 5^min(n-1, 3))
+// calculateTransientCooldown provides short backoff for temporary failures.
 //
-//	1 error  → 1 min
-//	2 errors → 5 min
-//	3 errors → 25 min
-//	4+ errors → 1 hour (cap)
+// 1st failure → 1 second
+// 2nd failure → 2 seconds
+// 3rd failure → 4 seconds
+// 4th+ failure → 8 seconds
+//
+// This allows the pipeline retry loop to retry transient 5xx errors
+// instead of immediately skipping every candidate.
+func calculateTransientCooldown(errorCount int) time.Duration {
+	n := max(1, errorCount)
+	exp := min(n-1, 3)
+
+	return time.Duration(1<<uint(exp)) * time.Second
+}
+
+// calculateStandardCooldown preserves the original standard cooldown.
+//
+// 1 error   → 1 minute
+// 2 errors  → 5 minutes
+// 3 errors  → 25 minutes
+// 4+ errors → 1 hour
 func calculateStandardCooldown(errorCount int) time.Duration {
 	n := max(1, errorCount)
 	exp := min(n-1, 3)
+
 	ms := 60_000 * int(math.Pow(5, float64(exp)))
-	ms = min(3_600_000, ms) // cap at 1 hour
+	ms = min(3_600_000, ms)
+
 	return time.Duration(ms) * time.Millisecond
 }
 
-// calculateBillingCooldown computes billing-specific exponential backoff.
-// Formula from OpenClaw: min(24h, 5h * 2^min(n-1, 10))
+// calculateBillingCooldown preserves the original billing cooldown.
 //
-//	1 error  → 5 hours
-//	2 errors → 10 hours
-//	3 errors → 20 hours
-//	4+ errors → 24 hours (cap)
+// 1 error   → 5 hours
+// 2 errors  → 10 hours
+// 3 errors  → 20 hours
+// 4+ errors → 24 hours
 func calculateBillingCooldown(billingErrorCount int) time.Duration {
-	const baseMs = 5 * 60 * 60 * 1000 // 5 hours
-	const maxMs = 24 * 60 * 60 * 1000 // 24 hours
+	const baseMs = 5 * 60 * 60 * 1000
+	const maxMs = 24 * 60 * 60 * 1000
 
 	n := max(1, billingErrorCount)
 	exp := min(n-1, 10)
+
 	raw := float64(baseMs) * math.Pow(2, float64(exp))
 	ms := int(math.Min(float64(maxMs), raw))
+
 	return time.Duration(ms) * time.Millisecond
 }
