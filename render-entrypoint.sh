@@ -31,6 +31,7 @@ cat > /root/.picoclaw/config.json <<EOF
       "model_name": "gemini-main",
       "provider": "gemini",
       "model": "gemini-3.8-flash",
+      "thinking_level": "low",
       "tool_schema_transform": "simple"
     }
   ],
