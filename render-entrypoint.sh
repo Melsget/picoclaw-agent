@@ -21,6 +21,9 @@ cat > /root/.picoclaw/config.json <<EOF
     "defaults": {
       "workspace": "/root/.picoclaw/workspace",
       "model_name": "gemini-main",
+      "model_fallbacks": [
+        "gemini-backup"
+      ],
       "max_tokens": 8192,
       "temperature": 0.7,
       "max_tool_iterations": 10
@@ -29,6 +32,23 @@ cat > /root/.picoclaw/config.json <<EOF
   "model_list": [
     {
       "model_name": "gemini-main",
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "thinking_level": "low",
+      "tool_schema_transform": "simple",
+      "extra_body": {
+        "generationConfig": {
+          "maxOutputTokens": 8192,
+          "temperature": 0.7,
+          "thinkingConfig": {
+            "thinkingLevel": "LOW",
+            "includeThoughts": false
+          }
+        }
+      }
+    },
+    {
+      "model_name": "gemini-backup",
       "provider": "gemini",
       "model": "gemini-3.8-flash",
       "thinking_level": "low",
@@ -82,6 +102,10 @@ model_list:
     api_keys:
       - "${GEMINI_API_KEY}"
 
+  gemini-backup:
+    api_keys:
+      - "${GEMINI_API_KEY}"
+
 channel_list:
   telegram:
     settings:
@@ -90,7 +114,9 @@ EOF
 
 chmod 600 /root/.picoclaw/.security.yml
 
-echo "Gemini thinking level forced to LOW."
+echo "Primary model: Gemini 3.5 Flash-Lite"
+echo "Backup model: Gemini 3.8 Flash"
+echo "Thinking level: LOW"
 echo "Starting PicoClaw..."
 
 exec picoclaw gateway
