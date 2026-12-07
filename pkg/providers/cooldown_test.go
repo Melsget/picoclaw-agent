@@ -267,3 +267,68 @@ func TestCooldown_MultipleProviders(t *testing.T) {
 		t.Error("groq should be available")
 	}
 }
+
+func TestCooldown_TransientFailureShortCooldown(t *testing.T) {
+	now := time.Now()
+	ct, current := newTestTracker(now)
+
+	ct.MarkFailure("gemini", FailoverTimeout)
+
+	if ct.IsAvailable("gemini") {
+		t.Fatal("provider should be in cooldown immediately after failure")
+	}
+
+	remaining := ct.CooldownRemaining("gemini")
+	if remaining <= 0 || remaining > time.Second {
+		t.Errorf("first transient cooldown = %v, want <= 1s", remaining)
+	}
+
+	*current = now.Add(2 * time.Second)
+
+	if !ct.IsAvailable("gemini") {
+		t.Fatal("provider should be available after transient cooldown")
+	}
+}
+
+func TestCooldown_TransientEscalation(t *testing.T) {
+	expected := []time.Duration{
+		1 * time.Second,
+		2 * time.Second,
+		4 * time.Second,
+		8 * time.Second,
+		8 * time.Second,
+	}
+
+	for i, want := range expected {
+		got := calculateTransientCooldown(i + 1)
+		if got != want {
+			t.Errorf(
+				"calculateTransientCooldown(%d) = %v, want %v",
+				i+1,
+				got,
+				want,
+			)
+		}
+	}
+}
+
+func TestCooldown_RateLimitKeepsOriginalCooldown(t *testing.T) {
+	expected := []time.Duration{
+		1 * time.Minute,
+		5 * time.Minute,
+		25 * time.Minute,
+		1 * time.Hour,
+	}
+
+	for i, want := range expected {
+		got := calculateStandardCooldown(i + 1)
+		if got != want {
+			t.Errorf(
+				"calculateStandardCooldown(%d) = %v, want %v",
+				i+1,
+				got,
+				want,
+			)
+		}
+	}
+}
