@@ -32,7 +32,17 @@ cat > /root/.picoclaw/config.json <<EOF
       "provider": "gemini",
       "model": "gemini-3.8-flash",
       "thinking_level": "low",
-      "tool_schema_transform": "simple"
+      "tool_schema_transform": "simple",
+      "extra_body": {
+        "generationConfig": {
+          "maxOutputTokens": 8192,
+          "temperature": 0.7,
+          "thinkingConfig": {
+            "thinkingLevel": "LOW",
+            "includeThoughts": false
+          }
+        }
+      }
     }
   ],
   "channel_list": {
@@ -80,6 +90,7 @@ EOF
 
 chmod 600 /root/.picoclaw/.security.yml
 
+echo "Gemini thinking level forced to LOW."
 echo "Starting PicoClaw..."
 
 exec picoclaw gateway
