@@ -60,6 +60,14 @@ restore_workspace() {
         exit 1
     fi
 
+    # Supabase can return HTTP 400 for a missing Storage object.
+    # NoSuchKey means this is a fresh installation.
+    if grep -Eiq '"code"[[:space:]]*:[[:space:]]*"NoSuchKey"|"message"[[:space:]]*:[[:space:]]*"Object not found"' "$RESTORE_BODY"; then
+        echo "[state] No previous backup. First startup."
+        rm -f "$RESTORE_BODY"
+        return 0
+    fi
+
     case "$HTTP_CODE" in
         200)
             if ! tar -tzf "$RESTORE_BODY" > "$RESTORE_LIST"; then
@@ -85,16 +93,6 @@ restore_workspace() {
             RESTORED_WORKSPACE=1
 
             echo "[state] Restored workspace from Supabase."
-            ;;
-
-        404)
-            if grep -Eiq 'NoSuchBucket|Bucket not found' "$RESTORE_BODY"; then
-                echo "[state] ERROR: Supabase bucket does not exist."
-                cat "$RESTORE_BODY"
-                exit 1
-            fi
-
-            echo "[state] No previous backup. First startup."
             ;;
 
         *)
