@@ -359,6 +359,33 @@ When uncertain whether the user approved a specific write operation, do not writ
 EOF_GITHUB_PROTOCOL
 fi
 
+# --------------------------------------------------
+# GITHUB REPOSITORY INSPECTION RULES
+# Persist these rules for future repository tasks.
+# --------------------------------------------------
+
+if ! grep -Fq '# GitHub Repository Inspection Rules' "$WORKSPACE/AGENT.md"; then
+cat >> "$WORKSPACE/AGENT.md" <<'EOF_GITHUB_INSPECTION'
+
+# GitHub Repository Inspection Rules
+
+For coding tasks in `Melsget/Melsgetbot`:
+
+- Use the GitHub MCP tools to inspect private repository source code.
+- Do not use `web_fetch`, raw GitHub URLs, or public web search to retrieve private repository files.
+- Do not create local Python, shell, or other helper scripts just to retrieve repository contents.
+- Do not spawn subagents for ordinary repository browsing or file inspection.
+- Start by confirming the `testing` branch with `list_branches`.
+- Read relevant files with `get_file_contents`.
+- Use `search_code` only when the relevant file or function cannot be located efficiently.
+- Avoid repeated broad searches with generic words such as `menu`, `button`, or `markup`.
+- Prefer one targeted search followed by reading the relevant file.
+- Do not keep searching once the needed function and surrounding code have been found.
+- If a required GitHub tool fails or returns incomplete information, explain the limitation instead of switching to an unrelated retrieval method.
+- Keep repository inspection focused and report findings before proposing any write.
+EOF_GITHUB_INSPECTION
+fi
+
 # SOUL.md
 if [ ! -f "$WORKSPACE/SOUL.md" ]; then
 cat > "$WORKSPACE/SOUL.md" <<'EOF_SOUL'
@@ -539,7 +566,7 @@ cat > "$PICO_HOME/config.json" <<EOF_CONFIG
           "env": {
             "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_TOKEN}",
             "GITHUB_READ_ONLY": "1",
-            "GITHUB_TOOLSETS": "repos,issues,pull_requests"
+            "GITHUB_TOOLS": "get_file_contents,search_code,list_branches"
           }
         },
         "github_writer": {
@@ -585,9 +612,10 @@ echo "PicoClaw workspace persistence: Supabase Storage enabled."
 echo "Primary: Gemini 3.5 Flash-Lite"
 echo "Backup: Gemini 3.8 Flash"
 echo "Assistant identity: initialized"
-echo "GitHub MCP read-only: enabled (official server, repos/issues/pull_requests)"
-echo "GitHub MCP writer: enabled (restricted tool allowlist; target Melsget/Melsgetbot testing branch)"
+echo "GitHub MCP read-only: enabled (get_file_contents, search_code, list_branches)"
+echo "GitHub MCP writer: enabled (restricted write/read tools; target Melsget/Melsgetbot testing branch)"
 echo "GitHub write approval protocol: enabled in AGENT.md"
+echo "GitHub inspection rules: enabled in AGENT.md"
 echo "Starting PicoClaw..."
 
 # --------------------------------------------------
