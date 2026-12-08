@@ -7,6 +7,7 @@ umask 077
 : "${TELEGRAM_USER_ID:?Missing TELEGRAM_USER_ID}"
 : "${SUPABASE_URL:?Missing SUPABASE_URL}"
 : "${SUPABASE_SERVICE_ROLE_KEY:?Missing SUPABASE_SERVICE_ROLE_KEY}"
+: "${GITHUB_TOKEN:?Missing GITHUB_TOKEN (GitHub fine-grained access token)}"
 
 case "$TELEGRAM_USER_ID" in
     *[!0-9]*|"")
@@ -457,6 +458,22 @@ cat > "$PICO_HOME/config.json" <<EOF_CONFIG
     },
     "exec": {
       "enabled": false
+    },
+    "mcp": {
+      "enabled": true,
+      "servers": {
+        "github": {
+          "enabled": true,
+          "type": "stdio",
+          "command": "/usr/local/bin/github-mcp-server",
+          "args": ["stdio"],
+          "env": {
+            "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_TOKEN}",
+            "GITHUB_READ_ONLY": "1",
+            "GITHUB_TOOLSETS": "repos,issues,pull_requests"
+          }
+        }
+      }
     }
   },
   "gateway": {
@@ -483,12 +500,13 @@ channel_list:
       token: "${TELEGRAM_BOT_TOKEN}"
 EOF_SECURITY
 
-chmod 600 "$PICO_HOME/.security.yml"
+chmod 600 "$PICO_HOME/config.json" "$PICO_HOME/.security.yml"
 
 echo "PicoClaw workspace persistence: Supabase Storage enabled."
 echo "Primary: Gemini 3.5 Flash-Lite"
 echo "Backup: Gemini 3.8 Flash"
 echo "Assistant identity: initialized"
+echo "GitHub MCP: enabled (official server v2.3.0, read-only, repos/issues/pull_requests)"
 echo "Starting PicoClaw..."
 
 # --------------------------------------------------
