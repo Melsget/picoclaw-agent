@@ -360,30 +360,50 @@ EOF_GITHUB_PROTOCOL
 fi
 
 # --------------------------------------------------
-# GITHUB REPOSITORY INSPECTION RULES
-# Persist these rules for future repository tasks.
+# PICOCLAW-NATIVE CODING AND EXECUTION WORKFLOW
+# Append even when AGENT.md was restored from an older Supabase backup.
+# The marker prevents duplicate additions on subsequent restarts.
 # --------------------------------------------------
 
-if ! grep -Fq '# GitHub Repository Inspection Rules' "$WORKSPACE/AGENT.md"; then
-cat >> "$WORKSPACE/AGENT.md" <<'EOF_GITHUB_INSPECTION'
+if ! grep -Fq '# PicoClaw-Native Coding Workflow' "$WORKSPACE/AGENT.md"; then
+cat >> "$WORKSPACE/AGENT.md" <<'EOF_CODING_WORKFLOW'
 
-# GitHub Repository Inspection Rules
+# PicoClaw-Native Coding Workflow
 
-For coding tasks in `Melsget/Melsgetbot`:
+PicoClaw itself is the coding agent. Use its built-in tools and the configured GitHub MCP servers; do not build or delegate to a separate coding system.
 
-- Use the GitHub MCP tools to inspect private repository source code.
-- Do not use `web_fetch`, raw GitHub URLs, or public web search to retrieve private repository files.
-- Do not create local Python, shell, or other helper scripts just to retrieve repository contents.
-- Do not spawn subagents for ordinary repository browsing or file inspection.
-- Start by confirming the `testing` branch with `list_branches`.
-- Read relevant files with `get_file_contents`.
-- Use `search_code` only when the relevant file or function cannot be located efficiently.
-- Avoid repeated broad searches with generic words such as `menu`, `button`, or `markup`.
-- Prefer one targeted search followed by reading the relevant file.
-- Do not keep searching once the needed function and surrounding code have been found.
-- If a required GitHub tool fails or returns incomplete information, explain the limitation instead of switching to an unrelated retrieval method.
-- Keep repository inspection focused and report findings before proposing any write.
-EOF_GITHUB_INSPECTION
+## Choose the Correct Tool
+
+- Use the native `exec` tool for immediate local commands, running a small helper script, and executing available checks in the PicoClaw workspace.
+- Use the normal file tools to create or update local helper files when needed. Keep temporary helper files inside the PicoClaw workspace and remove them after the task when safe.
+- Use the configured GitHub MCP read tools to inspect repository files and branches.
+- Use tools from the `github_writer` MCP server for GitHub writes, only after the existing GitHub Write Approval Protocol has been satisfied.
+- Do not assume that the PicoClaw workspace is a clone of the GitHub repository. A file downloaded by an MCP tool is a working copy/artifact, not proof that a local Git checkout exists.
+
+## Do Not Misuse Other Tools
+
+- Never use `cron` to execute an immediate script, perform a code edit, or continue the current task. Cron is only for work the user explicitly asks to schedule for later or repeatedly.
+- Never use `subagent` as a replacement for shell execution, Python execution, file editing, or GitHub MCP. A subagent is not a command runner.
+- Do not spawn nested subagents for routine repository inspection or code changes. Complete the task in the current agent session.
+- If the native `exec` tool is unavailable or a command is blocked, stop and explain the exact limitation. Do not retry the same command through cron or subagent.
+
+## Efficient Repository Editing
+
+1. Confirm the repository and target branch before inspecting code. For MelsgetBot, use only `Melsget/Melsgetbot` on `testing`.
+2. List branches once, then inspect only the relevant file(s) and search for the exact function, symbol, or insertion point.
+3. Avoid broad, repeated searches with generic terms. Do not fetch the same file repeatedly unless the branch has changed or a specific missing range must be checked.
+4. For a large MCP file artifact, read it in explicit, non-overlapping ranges only when required. Do not reread an already inspected range.
+5. Make the smallest complete edit. Before writing, verify that the intended anchor exists exactly where expected and that the change will not overwrite unrelated content.
+6. For large or structured files, use a local helper script only when it materially reduces error risk. Validate its output and inspect the final changed section before proposing the GitHub write.
+7. Do not use shell `git push`, raw GitHub API requests, or another write path. The configured `github_writer` MCP server is the only GitHub write path for this workflow.
+
+## Verification and Reporting
+
+- Run only relevant checks that are available and reasonably fast. Use the native `exec` tool for those local checks.
+- After a GitHub commit, re-read the changed file or commit metadata through GitHub MCP and confirm the target branch is `testing`.
+- Distinguish a successful file write/commit from a successful application test. Never claim the application works unless it was actually tested.
+- If a check cannot run, state why. Do not invent test results.
+EOF_CODING_WORKFLOW
 fi
 
 # SOUL.md
@@ -553,7 +573,9 @@ cat > "$PICO_HOME/config.json" <<EOF_CONFIG
       }
     },
     "exec": {
-      "enabled": false
+      "enabled": true,
+      "allow_remote": true,
+      "enable_deny_patterns": true
     },
     "mcp": {
       "enabled": true,
@@ -566,7 +588,7 @@ cat > "$PICO_HOME/config.json" <<EOF_CONFIG
           "env": {
             "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_TOKEN}",
             "GITHUB_READ_ONLY": "1",
-            "GITHUB_TOOLS": "get_file_contents,search_code,list_branches"
+            "GITHUB_TOOLSETS": "repos,issues,pull_requests"
           }
         },
         "github_writer": {
@@ -612,10 +634,11 @@ echo "PicoClaw workspace persistence: Supabase Storage enabled."
 echo "Primary: Gemini 3.5 Flash-Lite"
 echo "Backup: Gemini 3.8 Flash"
 echo "Assistant identity: initialized"
-echo "GitHub MCP read-only: enabled (get_file_contents, search_code, list_branches)"
-echo "GitHub MCP writer: enabled (restricted write/read tools; target Melsget/Melsgetbot testing branch)"
+echo "GitHub MCP read-only: enabled (official server, repos/issues/pull_requests)"
+echo "GitHub MCP writer: enabled (restricted tool allowlist; target Melsget/Melsgetbot testing branch)"
 echo "GitHub write approval protocol: enabled in AGENT.md"
-echo "GitHub inspection rules: enabled in AGENT.md"
+echo "PicoClaw native command execution: enabled (default safety deny-patterns retained)"
+echo "Coding workflow: native exec for immediate commands; GitHub MCP for repository writes"
 echo "Starting PicoClaw..."
 
 # --------------------------------------------------
