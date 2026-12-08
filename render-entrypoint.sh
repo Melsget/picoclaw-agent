@@ -467,7 +467,7 @@ cat > "$PICO_HOME/config.json" <<EOF_CONFIG
       "model_fallbacks": ["gemini-backup"],
       "max_tokens": 8192,
       "temperature": 0.7,
-      "max_tool_iterations": 10
+      "max_tool_iterations": 25
     }
   },
   "model_list": [
