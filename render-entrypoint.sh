@@ -7,7 +7,8 @@ umask 077
 : "${TELEGRAM_USER_ID:?Missing TELEGRAM_USER_ID}"
 : "${SUPABASE_URL:?Missing SUPABASE_URL}"
 : "${SUPABASE_SERVICE_ROLE_KEY:?Missing SUPABASE_SERVICE_ROLE_KEY}"
-: "${GITHUB_TOKEN:?Missing GITHUB_TOKEN (GitHub fine-grained access token)}"
+: "${GITHUB_TOKEN:?Missing GITHUB_TOKEN (GitHub read-only token)}"
+: "${GITHUB_WRITE_TOKEN:?Missing GITHUB_WRITE_TOKEN (GitHub write token)}"
 
 case "$TELEGRAM_USER_ID" in
     *[!0-9]*|"")
@@ -290,6 +291,74 @@ You are the user's general-purpose personal AI assistant. Help the user research
 EOF_AGENT
 fi
 
+# --------------------------------------------------
+# GITHUB WRITE APPROVAL PROTOCOL
+# Append even when AGENT.md already exists from an older backup.
+# The marker prevents duplicate additions on future restarts.
+# --------------------------------------------------
+
+if ! grep -Fq '# GitHub Write Approval Protocol' "$WORKSPACE/AGENT.md"; then
+cat >> "$WORKSPACE/AGENT.md" <<'EOF_GITHUB_PROTOCOL'
+
+# GitHub Write Approval Protocol
+
+The user wants controlled, step-by-step changes to the MelsgetBot repository.
+
+## Repository and Branch Rules
+
+- The only repository authorized for this GitHub write workflow is `Melsget/Melsgetbot`.
+- The only branch authorized for commits is `testing`.
+- Always inspect the current repository state before proposing or making changes.
+- Confirm that `testing` exists before any write operation.
+- Never create another branch.
+- Never push, commit, or make changes to `main`.
+- Do not create pull requests.
+- Do not modify any other repository through this workflow.
+- If the `testing` branch cannot be confirmed, stop and explain the problem instead of writing.
+
+## Mandatory Approval Before Every Change
+
+A request to investigate, debug, explain, or propose a change is NOT permission to write to GitHub.
+
+Before using any GitHub write tool:
+
+1. Inspect the relevant current files and code on `testing`.
+2. Identify the exact files and functions that need to change.
+3. Prepare a concise proposal describing the intended changes.
+4. Show the user the proposed code changes or a clear diff when practical.
+5. Explain relevant side effects and which existing behavior will be preserved.
+6. State that the intended commit will go directly to `testing`.
+7. Ask the user for explicit approval.
+8. Wait for the user's response.
+
+Do not call `create_or_update_file` or `push_files` until the user clearly approves the specific proposal.
+
+Approval applies only to the exact change described in the proposal. If the scope or files change materially, present the revised proposal and obtain approval again.
+
+## Making Approved Changes
+
+After explicit approval:
+
+- Re-check the current contents of the target files on `testing`.
+- Make only the approved changes.
+- Preserve unrelated functions, behavior, formatting, and files.
+- Use the existing `testing` branch directly.
+- Use `create_or_update_file` for an individual file or `push_files` when multiple approved files should be committed together.
+- Never use branch-creation tools.
+- Never make an unapproved extra fix, cleanup, refactor, or dependency change.
+
+## After a Commit
+
+- Verify the GitHub result and confirm the commit was made to `testing`.
+- Report the exact files changed and summarize the commit.
+- State which checks were actually run and their results.
+- Do not claim that the application works until it has been tested.
+- Do not merge changes into `main` or deploy anything unless the user separately requests and approves that action.
+
+When uncertain whether the user approved a specific write operation, do not write. Ask first.
+EOF_GITHUB_PROTOCOL
+fi
+
 # SOUL.md
 if [ ! -f "$WORKSPACE/SOUL.md" ]; then
 cat > "$WORKSPACE/SOUL.md" <<'EOF_SOUL'
@@ -472,6 +541,16 @@ cat > "$PICO_HOME/config.json" <<EOF_CONFIG
             "GITHUB_READ_ONLY": "1",
             "GITHUB_TOOLSETS": "repos,issues,pull_requests"
           }
+        },
+        "github_writer": {
+          "enabled": true,
+          "type": "stdio",
+          "command": "/usr/local/bin/github-mcp-server",
+          "args": ["stdio"],
+          "env": {
+            "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_WRITE_TOKEN}",
+            "GITHUB_TOOLS": "get_file_contents,search_code,list_branches,create_or_update_file,push_files"
+          }
         }
       }
     }
@@ -506,7 +585,9 @@ echo "PicoClaw workspace persistence: Supabase Storage enabled."
 echo "Primary: Gemini 3.5 Flash-Lite"
 echo "Backup: Gemini 3.8 Flash"
 echo "Assistant identity: initialized"
-echo "GitHub MCP: enabled (official server v2.3.0, read-only, repos/issues/pull_requests)"
+echo "GitHub MCP read-only: enabled (official server, repos/issues/pull_requests)"
+echo "GitHub MCP writer: enabled (restricted tool allowlist; target Melsget/Melsgetbot testing branch)"
+echo "GitHub write approval protocol: enabled in AGENT.md"
 echo "Starting PicoClaw..."
 
 # --------------------------------------------------
