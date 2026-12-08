@@ -1,3 +1,4 @@
+# Build the PicoClaw application using the project's existing Go toolchain.
 FROM golang:1.25-alpine AS builder
 
 RUN apk add --no-cache git make
@@ -10,6 +11,22 @@ RUN go mod download
 COPY . .
 RUN make build
 
+# Build GitHub's official MCP server separately. GitHub MCP Server v2.3.0
+# declares Go 1.27.4 in its go.mod, so it must not share PicoClaw's Go 1.25 stage.
+FROM golang:1.27.4-alpine AS github-mcp-builder
+
+RUN apk add --no-cache git
+
+ARG GITHUB_MCP_SERVER_VERSION=v2.3.0
+WORKDIR /src/github-mcp-server
+
+RUN git clone --depth 1 --branch "${GITHUB_MCP_SERVER_VERSION}" \
+      https://github.com/github/github-mcp-server.git . \
+    && mkdir -p /out \
+    && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" \
+      -o /out/github-mcp-server ./cmd/github-mcp-server
+
+# Small runtime image: PicoClaw plus the standalone GitHub MCP executable.
 FROM alpine:3.23
 
 RUN apk add --no-cache ca-certificates tzdata curl
@@ -17,9 +34,10 @@ RUN apk add --no-cache ca-certificates tzdata curl
 WORKDIR /app
 
 COPY --from=builder /src/build/picoclaw /usr/local/bin/picoclaw
+COPY --from=github-mcp-builder /out/github-mcp-server /usr/local/bin/github-mcp-server
 COPY render-entrypoint.sh /entrypoint.sh
 
-RUN chmod +x /entrypoint.sh
+RUN chmod +x /entrypoint.sh /usr/local/bin/github-mcp-server
 
 ENV HOME=/root
 
