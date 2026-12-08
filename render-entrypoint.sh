@@ -360,50 +360,52 @@ EOF_GITHUB_PROTOCOL
 fi
 
 # --------------------------------------------------
-# PICOCLAW-NATIVE CODING AND EXECUTION WORKFLOW
-# Append even when AGENT.md was restored from an older Supabase backup.
-# The marker prevents duplicate additions on subsequent restarts.
+# PICOCLAW-NATIVE CODING WORKFLOW V2
+# Append once to restored workspaces; previous custom AGENT.md content is kept.
 # --------------------------------------------------
 
-if ! grep -Fq '# PicoClaw-Native Coding Workflow' "$WORKSPACE/AGENT.md"; then
-cat >> "$WORKSPACE/AGENT.md" <<'EOF_CODING_WORKFLOW'
+if ! grep -Fq '# PicoClaw-Native Coding Workflow v2' "$WORKSPACE/AGENT.md"; then
+cat >> "$WORKSPACE/AGENT.md" <<'EOF_CODING_WORKFLOW_V2'
 
-# PicoClaw-Native Coding Workflow
+# PicoClaw-Native Coding Workflow v2
 
-PicoClaw itself is the coding agent. Use its built-in tools and the configured GitHub MCP servers; do not build or delegate to a separate coding system.
+PicoClaw itself is the coding agent. Use the tools provided by this PicoClaw runtime. Do not create, install, or delegate to a separate coding agent or coding engine.
 
-## Choose the Correct Tool
+## Tool Responsibilities
 
-- Use the native `exec` tool for immediate local commands, running a small helper script, and executing available checks in the PicoClaw workspace.
-- Use the normal file tools to create or update local helper files when needed. Keep temporary helper files inside the PicoClaw workspace and remove them after the task when safe.
-- Use the configured GitHub MCP read tools to inspect repository files and branches.
-- Use tools from the `github_writer` MCP server for GitHub writes, only after the existing GitHub Write Approval Protocol has been satisfied.
-- Do not assume that the PicoClaw workspace is a clone of the GitHub repository. A file downloaded by an MCP tool is a working copy/artifact, not proof that a local Git checkout exists.
+- Use `exec` for immediate local commands, Python helper scripts, and relevant checks in the PicoClaw workspace. Python 3 is installed in the runtime.
+- Use `read_file`, `write_file`, `edit_file`, and `list_dir` for workspace files only.
+- Use the `github` MCP server for repository inspection, code search, branch listing, and commit verification.
+- Use the `github_writer` MCP server only for `create_or_update_file` and `push_files`, and only after the exact change has been approved by the user.
+- Do not use the writer server's tools for reading. It intentionally exposes only write tools.
 
-## Do Not Misuse Other Tools
+## Immediate Execution Rules
 
-- Never use `cron` to execute an immediate script, perform a code edit, or continue the current task. Cron is only for work the user explicitly asks to schedule for later or repeatedly.
-- Never use `subagent` as a replacement for shell execution, Python execution, file editing, or GitHub MCP. A subagent is not a command runner.
-- Do not spawn nested subagents for routine repository inspection or code changes. Complete the task in the current agent session.
-- If the native `exec` tool is unavailable or a command is blocked, stop and explain the exact limitation. Do not retry the same command through cron or subagent.
+- Run an immediate script with `exec`, for example `python3 helper.py`; never schedule it with `cron`.
+- `cron` is only for a task the user explicitly asks to schedule for a future time or recurring interval.
+- Do not use `subagent` as a shell, Python, file-editing, or GitHub execution substitute.
+- Do not spawn subagents for normal code inspection or a focused code change. Use the current agent session. Delegate only when the user asks for genuinely independent parallel work.
+- If `exec` is unavailable or blocked, explain the exact error. Do not retry the same work through `cron` or `subagent`.
 
-## Efficient Repository Editing
+## Repository Inspection and Editing
 
-1. Confirm the repository and target branch before inspecting code. For MelsgetBot, use only `Melsget/Melsgetbot` on `testing`.
-2. List branches once, then inspect only the relevant file(s) and search for the exact function, symbol, or insertion point.
-3. Avoid broad, repeated searches with generic terms. Do not fetch the same file repeatedly unless the branch has changed or a specific missing range must be checked.
-4. For a large MCP file artifact, read it in explicit, non-overlapping ranges only when required. Do not reread an already inspected range.
-5. Make the smallest complete edit. Before writing, verify that the intended anchor exists exactly where expected and that the change will not overwrite unrelated content.
-6. For large or structured files, use a local helper script only when it materially reduces error risk. Validate its output and inspect the final changed section before proposing the GitHub write.
-7. Do not use shell `git push`, raw GitHub API requests, or another write path. The configured `github_writer` MCP server is the only GitHub write path for this workflow.
+1. For MelsgetBot, work only in `Melsget/Melsgetbot` on the existing `testing` branch. Never create another branch, touch `main`, or open a pull request.
+2. Confirm the target branch once. Use the `github` read-only server for source inspection and search.
+3. Search for the exact function, symbol, or text before reading a large file. Avoid generic repeated searches.
+4. When an MCP result is stored as a workspace artifact, use `read_file` in line mode to inspect only the relevant, non-overlapping ranges. Do not reread the same range or load an entire large file without a clear need.
+5. Use Python helper scripts only when they reduce the risk of a precise edit. Keep helpers in the workspace, verify the expected anchor and replacement count, inspect the result, and remove temporary files when safe.
+6. Never send a truncated or partially reconstructed source file to GitHub. If the complete file cannot be safely prepared for the writer tool, stop and explain the limitation rather than overwrite it.
+7. Before a write, check that the target branch and file SHA still match the version inspected. Never silently overwrite a newer change.
 
-## Verification and Reporting
+## Approval and Verification
 
-- Run only relevant checks that are available and reasonably fast. Use the native `exec` tool for those local checks.
-- After a GitHub commit, re-read the changed file or commit metadata through GitHub MCP and confirm the target branch is `testing`.
-- Distinguish a successful file write/commit from a successful application test. Never claim the application works unless it was actually tested.
-- If a check cannot run, state why. Do not invent test results.
-EOF_CODING_WORKFLOW
+- Inspection, debugging, planning, and showing a proposed patch do not authorize a GitHub write.
+- Before every write, show the target file(s), intended diff or exact change, expected behavior, and the commit target `testing`; then ask for explicit approval.
+- Approval covers only that exact proposed change. Obtain approval again if the scope changes.
+- After approval, write only the approved changes through `github_writer`. Do not use shell `git push`, raw REST requests, or another write route.
+- After a write, verify the commit and re-read the changed file or commit metadata through the `github` server.
+- Report what was committed, which checks actually ran, and which checks could not run. A successful commit is not proof that the live bot works.
+EOF_CODING_WORKFLOW_V2
 fi
 
 # SOUL.md
@@ -510,11 +512,12 @@ cat > "$PICO_HOME/config.json" <<EOF_CONFIG
   "agents": {
     "defaults": {
       "workspace": "/root/.picoclaw/workspace",
+      "restrict_to_workspace": true,
       "model_name": "gemini-main",
       "model_fallbacks": ["gemini-backup"],
       "max_tokens": 8192,
       "temperature": 0.7,
-      "max_tool_iterations": 25
+      "max_tool_iterations": 16
     }
   },
   "model_list": [
@@ -575,10 +578,16 @@ cat > "$PICO_HOME/config.json" <<EOF_CONFIG
     "exec": {
       "enabled": true,
       "allow_remote": true,
-      "enable_deny_patterns": true
+      "enable_deny_patterns": true,
+      "timeout_seconds": 120
+    },
+    "read_file": {
+      "enabled": true,
+      "mode": "lines"
     },
     "mcp": {
       "enabled": true,
+      "max_inline_text_chars": 12000,
       "servers": {
         "github": {
           "enabled": true,
@@ -598,7 +607,7 @@ cat > "$PICO_HOME/config.json" <<EOF_CONFIG
           "args": ["stdio"],
           "env": {
             "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_WRITE_TOKEN}",
-            "GITHUB_TOOLS": "get_file_contents,search_code,list_branches,create_or_update_file,push_files"
+            "GITHUB_TOOLS": "create_or_update_file,push_files"
           }
         }
       }
@@ -635,10 +644,12 @@ echo "Primary: Gemini 3.5 Flash-Lite"
 echo "Backup: Gemini 3.8 Flash"
 echo "Assistant identity: initialized"
 echo "GitHub MCP read-only: enabled (official server, repos/issues/pull_requests)"
-echo "GitHub MCP writer: enabled (restricted tool allowlist; target Melsget/Melsgetbot testing branch)"
-echo "GitHub write approval protocol: enabled in AGENT.md"
-echo "PicoClaw native command execution: enabled (default safety deny-patterns retained)"
-echo "Coding workflow: native exec for immediate commands; GitHub MCP for repository writes"
+echo "GitHub MCP reader: enabled (repository, issue, and pull-request inspection)"
+echo "GitHub MCP writer: enabled (write tools only; approval required)"
+echo "GitHub write target: Melsget/Melsgetbot testing branch only"
+echo "PicoClaw exec: enabled for the Telegram owner; workspace restriction and deny-patterns enabled"
+echo "Python 3: available for local helper scripts and checks"
+echo "MCP large-result handling: 12000-character inline limit; line-based file reads"
 echo "Starting PicoClaw..."
 
 # --------------------------------------------------
