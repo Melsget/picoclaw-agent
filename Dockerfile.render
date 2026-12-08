@@ -1,4 +1,4 @@
-# Build the PicoClaw application using the project's existing Go toolchain.
+# Build PicoClaw using its existing Go toolchain.
 FROM golang:1.25-alpine AS builder
 
 RUN apk add --no-cache git make
@@ -11,13 +11,14 @@ RUN go mod download
 COPY . .
 RUN make build
 
-# Build GitHub's official MCP server separately. GitHub MCP Server v2.3.0
-# declares Go 1.27.4 in its go.mod, so it must not share PicoClaw's Go 1.25 stage.
+
+# Build the official GitHub MCP server separately.
 FROM golang:1.27.4-alpine AS github-mcp-builder
 
 RUN apk add --no-cache git
 
 ARG GITHUB_MCP_SERVER_VERSION=v2.3.0
+
 WORKDIR /src/github-mcp-server
 
 RUN git clone --depth 1 --branch "${GITHUB_MCP_SERVER_VERSION}" \
@@ -26,10 +27,11 @@ RUN git clone --depth 1 --branch "${GITHUB_MCP_SERVER_VERSION}" \
     && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" \
       -o /out/github-mcp-server ./cmd/github-mcp-server
 
-# Small runtime image: PicoClaw plus the standalone GitHub MCP executable.
+
+# PicoClaw runtime.
 FROM alpine:3.23
 
-RUN apk add --no-cache ca-certificates tzdata curl
+RUN apk add --no-cache ca-certificates tzdata curl python3
 
 WORKDIR /app
 
